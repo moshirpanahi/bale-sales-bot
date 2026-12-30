@@ -35,7 +35,7 @@
       <div class="field"><label for="in_person">فروش حضوری (میلیون تومان) *</label><input id="in_person" inputmode="numeric" autocomplete="off" placeholder="مثلاً 700" required></div>
       <div class="field"><label for="transactions">تعداد تراکنش *</label><input id="transactions" inputmode="numeric" autocomplete="off" placeholder="مثلاً 492" required></div>
       <div class="field"><label for="online">فروش اینترنتی اوکالا (میلیون تومان) *</label><input id="online" inputmode="numeric" autocomplete="off" placeholder="مثلاً 45" required></div>
-      <div class="field"><label for="daily_target">هدف فروش امروز (میلیون تومان) <span class="optional">اختیاری</span></label><input id="daily_target" inputmode="numeric" autocomplete="off" placeholder="در صورت نداشتن هدف خالی بگذارید"></div>
+      <div class="field"><label for="daily_target">هدف فروش امروز (میلیون تومان)</label><input id="daily_target" inputmode="decimal" autocomplete="off" placeholder="مثلاً 695.5"><div class="hint">هدف روز به‌صورت خودکار وارد می‌شود؛ در صورت نیاز می‌توانید آن را تغییر دهید. مقدار واردشده برای مراجعات بعدی همین فروشگاه و همین روز حفظ می‌شود.</div></div>
       <div class="field"><label for="checkout_items">کالا پا صندوقی (تعداد) <span class="optional">اختیاری</span></label><input id="checkout_items" inputmode="numeric" autocomplete="off" placeholder="مثلاً 15"></div>
       <div class="field"><label for="checkout_weight">کالا پا صندوقی (وزن به کیلوگرم) <span class="optional">اختیاری</span></label><input id="checkout_weight" inputmode="decimal" autocomplete="off" placeholder="مثلاً 12.5"></div>
       <div class="field"><label for="loyalty_installs">نصب باشگاه مشتریان (عدد) <span class="optional">اختیاری</span></label><input id="loyalty_installs" inputmode="numeric" autocomplete="off" placeholder="اختیاری"></div>
@@ -51,8 +51,17 @@
   const params = new URLSearchParams(location.search);
   const store = params.get('store');
   if(store) document.getElementById('storeName').textContent = store;
+  const targetInput=document.getElementById('daily_target');
+  const officialTarget = params.get('daily_target');
+  const targetStorageKey='sales_daily_target_v1:'+String(params.get('store_id')||store||'unknown')+':'+String(params.get('report_date')||'unknown-date');
+  const savedTarget = (()=>{try{return localStorage.getItem(targetStorageKey)}catch(e){return null}})();
+  if(savedTarget!==null && savedTarget!==''){
+    targetInput.value=savedTarget;
+  }else if(officialTarget && /^\d+$/.test(officialTarget)){
+    targetInput.value=String(Number(officialTarget)/1000000);
+  }
 
-  const integerIds=['in_person','transactions','online','daily_target','checkout_items','loyalty_installs'];
+  const integerIds=['in_person','transactions','online','checkout_items','loyalty_installs'];
   const fa='۰۱۲۳۴۵۶۷۸۹', ar='٠١٢٣٤٥٦٧٨٩';
   function digits(s){
     return String(s||'')
@@ -103,6 +112,23 @@
         return;
       }
       if(n>0) data[id]=n;
+    }
+
+    const targetRaw=normalizeWeight(targetInput.value);
+    if(targetRaw!==''){
+      if(!/^\d+(?:\.\d{1,3})?$/.test(targetRaw)){
+        showError('هدف فروش امروز را به‌صورت عدد معتبر وارد کنید؛ مثال: 695.5');
+        targetInput.focus();
+        return;
+      }
+      const targetMillion=Number(targetRaw);
+      if(!Number.isFinite(targetMillion)||targetMillion<0||targetMillion>1000000){
+        showError('مبلغ هدف فروش امروز معتبر نیست.');
+        targetInput.focus();
+        return;
+      }
+      if(targetMillion>0) data.daily_target=Math.round(targetMillion*1000000);
+      try{localStorage.setItem(targetStorageKey,targetRaw)}catch(e){}
     }
 
     const weightRaw=normalizeWeight(document.getElementById('checkout_weight').value);
