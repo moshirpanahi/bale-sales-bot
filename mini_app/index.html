@@ -46,9 +46,20 @@
   </main>
 <script>
 (function(){
-  const app = window.Bale && window.Bale.WebApp ? window.Bale.WebApp : null;
-  if(app){ try{app.ready(); app.expand(); app.setHeaderColor('#07877d');}catch(e){} }
+  // The Bale SDK must load asynchronously: a slow SDK must never block the form UI.
+  let app = window.Bale && window.Bale.WebApp ? window.Bale.WebApp : null;
+  function initBaleApp(){
+    app = window.Bale && window.Bale.WebApp ? window.Bale.WebApp : app;
+    if(app){ try{app.ready(); app.expand(); if(app.setHeaderColor) app.setHeaderColor('#07877d');}catch(e){} }
+    return app;
+  }
+  initBaleApp();
+  window.addEventListener('load', initBaleApp);
   const params = new URLSearchParams(location.search);
+  const startParam = String((app && app.initDataUnsafe && app.initDataUnsafe.start_param) || params.get('tgWebAppStartParam') || '');
+  const groupDirectLaunch = ['sales', 'salesreport'].includes(startParam);
+  // In group direct-launch mode, store/user identity is resolved securely by the bot
+  // from the sender of Bale's web_app_data update, not from a shared URL.
   const store = params.get('store');
   if(store) document.getElementById('storeName').textContent = store;
   const targetInput=document.getElementById('daily_target');
@@ -79,7 +90,7 @@
     el.style.display='block';
   }
 
-  document.getElementById('salesForm').addEventListener('submit',function(e){
+  document.getElementById('salesForm').addEventListener('submit',async function(e){
     e.preventDefault();
     const error=document.getElementById('error');
     error.style.display='none';
@@ -147,15 +158,24 @@
       data.checkout_weight=weight;
     }
 
-    if(!app || typeof app.sendData!=='function'){
-      showError('این فرم باید از داخل پیام‌رسان بله و از دکمه ربات باز شود.');
+    // In Bale WebView the SDK may finish loading after the document. Wait briefly on submit.
+    let activeApp = initBaleApp();
+    if(!activeApp || typeof activeApp.sendData!=='function'){
+      const started = Date.now();
+      while(Date.now()-started < 5000 && !(window.Bale && window.Bale.WebApp && typeof window.Bale.WebApp.sendData==='function')){
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      activeApp = initBaleApp();
+    }
+    if(!activeApp || typeof activeApp.sendData!=='function'){
+      showError('ارتباط با بله برقرار نشد. صفحه را ببندید و دوباره از دکمه گروه باز کنید.');
       return;
     }
     const btn=document.getElementById('submitBtn');
     btn.disabled=true;
     btn.textContent='در حال ارسال گزارش…';
     try{
-      app.sendData(JSON.stringify({type:'sales_report',version:1,values:data}));
+      activeApp.sendData(JSON.stringify({type:'sales_report',version:1,values:data,request_user_id:groupDirectLaunch?'':(params.get('request_user_id')||''),store_id:groupDirectLaunch?'':(params.get('store_id')||''),report_date:groupDirectLaunch?'':(params.get('report_date')||''),access_token:groupDirectLaunch?'':(params.get('access_token')||'')}));
     }catch(err){
       btn.disabled=false;
       btn.textContent='ساخت گزارش';
